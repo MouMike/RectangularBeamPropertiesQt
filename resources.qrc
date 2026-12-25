@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/">
+    <file>structural_engineer.jpg</file>
+  </qresource>
+</RCC>
