@@ -31,6 +31,8 @@
 #include <QTextStream>
 #include <QCoreApplication>
 #include <QWheelEvent>
+#include <QMouseEvent>
+#include <QPointF>
 #include <algorithm>
 
 /** Custom-painted display: live beam drawings, result diagrams, and zoom. */
@@ -41,15 +43,23 @@ public:
     double depth=0,beamWidth=0,length=0,pLoad=0,pLocation=0,wLoad=0,torque=0,tLocation=0;
     char support='s';
     double zoomFactor=1.0;
+    QPointF panOffset;
+    QPointF dragStart;
+    bool panEnabled=false;
+    bool dragging=false;
     Plot(QWidget*p=nullptr):QWidget(p){setMinimumHeight(600);setStyleSheet("background:rgba(255,255,255,232);border:1px solid #ccd5df;border-radius:6px;");}
     /** Copy current form values into the preview model, including the support choice. */
     void setBeam(double d,double w,double len,double p,double pl,double udl,double tor,double tl,char sup){depth=d;beamWidth=w;length=len;pLoad=p;pLocation=pl;wLoad=udl;torque=tor;tLocation=tl;support=sup;update();}
     void clearResults(){x.clear();m.clear();s.clear();t.clear();ready=false;update();}
     /** Zoom the complete display by a relative factor, clamped to 0.5x–3x. */
     void setZoom(double factor){zoomFactor=qBound(0.5,zoomFactor*factor,3.0);update();}
+    void setPanEnabled(bool enabled){panEnabled=enabled;setCursor(enabled?Qt::OpenHandCursor:Qt::ArrowCursor);}
+    void mousePressEvent(QMouseEvent*event) override {if(panEnabled&&event->button()==Qt::LeftButton){dragging=true;dragStart=event->localPos();setCursor(Qt::ClosedHandCursor);event->accept();return;}QWidget::mousePressEvent(event);}
+    void mouseMoveEvent(QMouseEvent*event) override {if(dragging){QPointF now=event->localPos();panOffset+=now-dragStart;dragStart=now;update();event->accept();return;}QWidget::mouseMoveEvent(event);}
+    void mouseReleaseEvent(QMouseEvent*event) override {if(dragging&&event->button()==Qt::LeftButton){dragging=false;setCursor(panEnabled?Qt::OpenHandCursor:Qt::ArrowCursor);event->accept();return;}QWidget::mouseReleaseEvent(event);}
     void wheelEvent(QWheelEvent*event) override {if(event->angleDelta().y()!=0){setZoom(event->angleDelta().y()>0?1.15:1.0/1.15);event->accept();}else QWidget::wheelEvent(event);}
     void paintEvent(QPaintEvent*) override {
-        QPainter q(this);q.setRenderHint(QPainter::Antialiasing);q.translate(width()/2.0,height()/2.0);q.scale(zoomFactor,zoomFactor);q.translate(-width()/2.0,-height()/2.0);
+        QPainter q(this);q.setRenderHint(QPainter::Antialiasing);q.translate(panOffset);q.translate(width()/2.0,height()/2.0);q.scale(zoomFactor,zoomFactor);q.translate(-width()/2.0,-height()/2.0);
         q.setPen(QColor("#0f172a"));q.setFont(QFont("Segoe UI",10,QFont::DemiBold));q.drawText(14,22,"Beam cross-section");
         drawSection(q);
         q.setPen(QColor("#0f172a"));q.drawText(14,174,QString("Longitudinal view — %1 supports").arg(support=='f'?"Fixed":"Simply supported"));
@@ -101,12 +111,13 @@ public:
         setWindowTitle("Rectangular Beam Properties");resize(760,900);background.load(":/structural_engineer.jpg");auto*root=new QVBoxLayout(this);auto*grid=new QGridLayout;
         for(int i=0;i<9;i++){grid->addWidget(new QLabel(labels[i]),i/2,(i%2)*2);fields[i]=new QLineEdit;fields[i]->setPlaceholderText("Enter "+labels[i].toLower());if(i==0||i==1||i==2||i==4||i==7)fields[i]->setValidator(new QIntValidator(0,100000000,this));else fields[i]->setValidator(new QDoubleValidator(this));grid->addWidget(fields[i],i/2,(i%2)*2+1);}
         grid->addWidget(new QLabel("Support type"),5,0);support=new QComboBox;support->addItem("Simply supported",'s');support->addItem("Fixed",'f');grid->addWidget(support,5,1);root->addLayout(grid);
-        auto*buttons=new QHBoxLayout;auto*loadButton=new QPushButton("Load From File");auto*calculateButton=new QPushButton("Calculate");auto*resetButton=new QPushButton("Reset");auto*zoomInButton=new QPushButton("Zoom +");auto*zoomOutButton=new QPushButton("Zoom −");buttons->addWidget(loadButton);buttons->addWidget(calculateButton);buttons->addWidget(resetButton);buttons->addStretch();buttons->addWidget(zoomOutButton);buttons->addWidget(zoomInButton);root->addLayout(buttons);
+        auto*buttons=new QHBoxLayout;auto*loadButton=new QPushButton("Load From File");auto*calculateButton=new QPushButton("Calculate");auto*resetButton=new QPushButton("Reset");auto*panButton=new QPushButton(QString::fromUtf8("✋"));panButton->setCheckable(true);panButton->setToolTip("Pan display by dragging");auto*zoomInButton=new QPushButton("Zoom +");auto*zoomOutButton=new QPushButton("Zoom −");buttons->addWidget(loadButton);buttons->addWidget(calculateButton);buttons->addWidget(resetButton);buttons->addStretch();buttons->addWidget(panButton);buttons->addWidget(zoomOutButton);buttons->addWidget(zoomInButton);root->addLayout(buttons);
         plot=new Plot;root->addWidget(plot,1);
         // Calculate saves the validated inputs before drawing the section-result plots.
         connect(calculateButton,&QPushButton::clicked,this,[this](){calculate();});
-        connect(resetButton,&QPushButton::clicked,this,[this](){for(auto*f:fields)f->clear();support->setCurrentIndex(0);plot->clearResults();fields[0]->setFocus();});
+        connect(resetButton,&QPushButton::clicked,this,[this](){plot->clearResults();for(auto*f:fields)f->clear();support->setCurrentIndex(0);fields[0]->setFocus();});
         connect(loadButton,&QPushButton::clicked,this,[this](){loadFromFile();});
+        connect(panButton,&QPushButton::toggled,this,[this](bool enabled){plot->setPanEnabled(enabled);});
         connect(zoomInButton,&QPushButton::clicked,this,[this](){plot->setZoom(1.2);});
         connect(zoomOutButton,&QPushButton::clicked,this,[this](){plot->setZoom(1.0/1.2);});
         for(auto*f:fields)connect(f,&QLineEdit::textChanged,this,[this](){updateBeamView();});
