@@ -42,17 +42,17 @@ double Beam::moment(int position) const
             const double fixedMomentSlope =
                 (rightPointMoment - leftPointMoment) * position * 1e-3
                 / length * 1e-3;
-            return freeMoment + leftPointMoment + fixedMomentSlope
-                 + totalReaction * xM - distributedMoment;
+            return -freeMoment - leftPointMoment - fixedMomentSlope
+                 - totalReaction * xM + distributedMoment;
         }
         const double fixedMomentSlope =
             (rightPointMoment - leftPointMoment) * xM / beamLengthM;
-        return freeMoment + leftPointMoment + fixedMomentSlope
-             + totalReaction * xM - loadMoment - distributedMoment;
+        return -freeMoment - leftPointMoment - fixedMomentSlope
+             - totalReaction * xM + loadMoment + distributedMoment;
     }
 
     // Simply supported case.
-    return totalReaction * xM - loadMoment - distributedMoment;
+    return -totalReaction * xM + loadMoment + distributedMoment;
 }
 
 /**
